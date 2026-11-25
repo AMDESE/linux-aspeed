@@ -78,6 +78,78 @@ static const char *siliconid_to_rev(u32 siliconid)
 	return "??";
 }
 
+/*
+ * Some AST27xx boards describe one function twice, e.g. AST2750 port B as
+ * a PCIe EHCI vhub that needs A2 and a PCIe xHCI vhub for A1. Disable
+ * every node whose aspeed,silicon-rev doesn't match this chip, where A2
+ * also covers later revisions. This runs at early_initcall, before the
+ * platform devices are populated, so only the matching set probes and
+ * the sets never contend for pins or resets.
+ */
+#ifdef CONFIG_OF_DYNAMIC
+static struct of_changeset aspeed_silicon_ocs __initdata = {
+	.entries = LIST_HEAD_INIT(aspeed_silicon_ocs.entries),
+};
+
+static void __init aspeed_silicon_rev_fixup(u32 siliconid)
+{
+	unsigned int rev = (siliconid >> 16) & 0xff;
+	bool has_changes = false;
+	struct device_node *np;
+	u32 node_rev;
+	int ret;
+
+	for_each_node_with_property(np, "aspeed,silicon-rev") {
+		if (!of_device_is_available(np))
+			continue;
+
+		if (of_property_read_u32(np, "aspeed,silicon-rev", &node_rev)) {
+			pr_warn("ASPEED: invalid aspeed,silicon-rev on %pOF\n", np);
+			continue;
+		}
+
+		/* A2 and later revisions behave alike. */
+		if (rev == node_rev || (rev > 1 && node_rev > 1))
+			continue;
+
+		ret = of_changeset_update_prop_string(&aspeed_silicon_ocs, np,
+						      "status", "disabled");
+		if (ret) {
+			pr_err("ASPEED: can't disable %pOF (%d), no silicon rev fixup\n",
+			       np, ret);
+			of_node_put(np);
+			return;
+		}
+		pr_info("ASPEED: disabling %pOF (node rev %u, silicon rev %u)\n",
+			np, node_rev, rev);
+		has_changes = true;
+	}
+
+	if (!has_changes)
+		return;
+
+	/* All or nothing: a failed apply reverts any entries it applied. */
+	ret = of_changeset_apply(&aspeed_silicon_ocs);
+	if (ret)
+		pr_err("ASPEED: silicon rev fixup failed (%d), no nodes disabled\n",
+		       ret);
+}
+
+/*
+ * of_changeset_destroy() flushes device_link_wq, which driver_init() only
+ * creates after the early initcalls, so the entries are freed here. An
+ * applied changeset stays in the tree.
+ */
+static int __init aspeed_silicon_rev_fixup_free(void)
+{
+	of_changeset_destroy(&aspeed_silicon_ocs);
+	return 0;
+}
+late_initcall(aspeed_silicon_rev_fixup_free);
+#else
+static inline void aspeed_silicon_rev_fixup(u32 siliconid) { }
+#endif
+
 static int __init aspeed_socinfo_init(void)
 {
 	struct soc_device_attribute *attrs;
@@ -102,6 +174,10 @@ static int __init aspeed_socinfo_init(void)
 	}
 	siliconid = readl(reg);
 	iounmap(reg);
+
+	/* AST27xx */
+	if (((siliconid >> 24) & 0xff) == 0x6)
+		aspeed_silicon_rev_fixup(siliconid);
 
 	/* This is optional, the ast2400 does not have it */
 	reg = of_iomap(np, 1);
