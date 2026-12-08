@@ -98,8 +98,11 @@ static int ncsi_aen_handler_lsc(struct ncsi_dev_priv *ndp,
 			spin_unlock_irqrestore(&ndp->lock, flags);
 			return ncsi_process_next_channel(ndp);
 		}
-		/* Configured channel came up */
-		return 0;
+		/* Link came up on the single channel. It may not be the
+		 * configured one, so re-run channel selection to use the
+		 * channel that actually has link.
+		 */
+		return ncsi_reset_dev(&ndp->ndev);
 	}
 
 	if (had_link) {
