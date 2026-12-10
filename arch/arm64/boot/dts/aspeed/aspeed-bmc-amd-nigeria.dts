@@ -1305,6 +1305,11 @@ pmic_ ## bus ## _ ## index: pmic@addr{ \
 	memory-region = <&bmc_dev0_memory>;
 };
 
+&bmc_dev1 {
+	status = "okay";
+	memory-region = <&bmc_dev1_memory>;
+};
+
 &pinctrl0 {
 	pinctrl_emmc_8ma: emmc_8ma {
 		pins = "AC14", "AE15", "AD14", "AE14", "AF14",
