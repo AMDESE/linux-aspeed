@@ -41,7 +41,6 @@
 #define VUART_GCRG	0x38
 #define   VUART_GCRG_CHARACTER_TIMEOUT_TIME_CONTROL	BIT(1)
 
-#define DMA_TX_BUFSZ	PAGE_SIZE
 #define DMA_RX_BUFSZ	(64 * 1024)
 
 struct uart_ops ast8250_pops;
@@ -62,7 +61,7 @@ struct ast8250_udma {
 	dma_addr_t tx_addr;
 	dma_addr_t rx_addr;
 
-	struct circ_buf tx_rb;
+	struct tty_port *tport;
 	struct circ_buf *rx_rb;
 
 	bool tx_tmout_dis;
@@ -85,21 +84,58 @@ struct ast8250_data {
 	struct ast8250_udma dma;
 };
 
+static void ast8250_dma_kick_tx(struct uart_port *port)
+{
+	struct ast8250_data *data = port->private_data;
+	struct ast8250_udma *dma = &data->dma;
+	typeof(dma->tport->xmit_fifo) *tmp = &dma->tport->xmit_fifo;
+	struct __kfifo *tx_rb = &tmp->kfifo;
+	u32 queued = tx_rb->in - tx_rb->out;
+	u32 wptr = tx_rb->in;
+
+	if (!queued)
+		return;
+
+	dma_sync_single_for_device(port->dev,
+				   dma->tx_addr, dma->tx_rbsz, DMA_TO_DEVICE);
+
+	/*
+	 * The UDMA engine can't tell "ring completely full" from "ring
+	 * empty" when wptr and rptr land on the same ring phase, so never
+	 * hand it a full ring in one go -- hold back the last byte and let
+	 * it go out on the next kick.
+	 */
+	if (queued >= dma->tx_rbsz)
+		wptr = tx_rb->in - 1;
+
+	aspeed_udma_set_tx_wptr(dma->ch, wptr % dma->tx_rbsz);
+}
+
 static void ast8250_dma_tx_complete(int tx_rb_rptr, void *id)
 {
-	u32 count;
 	unsigned long flags;
 	struct uart_port *port = id;
 	struct ast8250_data *data = port->private_data;
-	struct ast8250_udma *dma = &data->dma;
+	unsigned int count, tail, queued;
 
 	uart_port_lock_irqsave(port, &flags);
 
-	count = CIRC_CNT(tx_rb_rptr, dma->tx_rb.tail, dma->tx_rbsz);
-	dma->tx_rb.tail = tx_rb_rptr;
-	uart_xmit_advance(port, count);
+	queued = kfifo_len(&data->dma.tport->xmit_fifo);
+	count = kfifo_out_linear(&data->dma.tport->xmit_fifo, &tail, data->dma.tx_rbsz);
+	count = CIRC_CNT(tx_rb_rptr, tail, data->dma.tx_rbsz);
+	if (!count && queued == data->dma.tx_rbsz)
+		count = data->dma.tx_rbsz;
 
-	if (kfifo_len(&port->state->port.xmit_fifo) < WAKEUP_CHARS)
+	if (count > queued)
+		count = queued;
+
+	kfifo_dma_out_finish(&data->dma.tport->xmit_fifo, count);
+	port->icount.tx += count;
+
+	if (kfifo_len(&data->dma.tport->xmit_fifo))
+		ast8250_dma_kick_tx(port);
+
+	if (kfifo_len(&data->dma.tport->xmit_fifo) < WAKEUP_CHARS)
 		uart_write_wakeup(port);
 
 	uart_port_unlock_irqrestore(port, flags);
@@ -124,14 +160,19 @@ static void ast8250_dma_rx_complete(int rx_rb_wptr, void *id)
 			dma->rx_addr, dma->rx_rbsz, DMA_FROM_DEVICE);
 
 	while (CIRC_CNT(rx_rb->head, rx_rb->tail, rx_rbsz)) {
-		count = CIRC_CNT_TO_END(rx_rb->head, rx_rb->tail, rx_rbsz);
+		u32 chunk = CIRC_CNT_TO_END(rx_rb->head, rx_rb->tail, rx_rbsz);
+		size_t inserted;
 
-		tty_insert_flip_string(tp, rx_rb->buf + rx_rb->tail, count);
+		inserted = tty_insert_flip_string(tp, rx_rb->buf + rx_rb->tail, chunk);
 
-		rx_rb->tail += count;
+		rx_rb->tail += inserted;
 		rx_rb->tail %= rx_rbsz;
 
-		up->icount.rx += count;
+		count += inserted;
+		up->icount.rx += inserted;
+
+		if (inserted < chunk)
+			break;
 	}
 
 	if (count) {
@@ -144,31 +185,47 @@ static void ast8250_dma_rx_complete(int rx_rb_wptr, void *id)
 
 static void ast8250_dma_start_tx(struct uart_port *port)
 {
+	ast8250_dma_kick_tx(port);
+}
+
+static void ast8250_dma_flush_buffer(struct uart_port *port)
+{
 	struct ast8250_data *data = port->private_data;
 	struct ast8250_udma *dma = &data->dma;
-	struct circ_buf *tx_rb = &dma->tx_rb;
-	struct tty_port *tport = &port->state->port;
-	unsigned int count, c;
+	typeof(dma->tport->xmit_fifo) *tmp = &dma->tport->xmit_fifo;
+	struct __kfifo *tx_rb = &tmp->kfifo;
+	u32 rptr = aspeed_udma_get_tx_rptr(dma->ch);
 
-	while (kfifo_len(&tport->xmit_fifo)) {
-		count = CIRC_SPACE(tx_rb->head, tx_rb->tail, dma->tx_rbsz);
-		if (!count)
-			break;
+	tx_rb->in = rptr;
+	tx_rb->out = rptr;
+	aspeed_udma_set_tx_wptr(dma->ch, rptr);
+}
 
-		count = min_t(unsigned int, count,
-			      (unsigned int)CIRC_CNT_TO_END(tx_rb->head, tx_rb->tail,
-							    dma->tx_rbsz));
-		count = min_t(unsigned int, count, kfifo_len(&tport->xmit_fifo));
-		c = kfifo_out(&tport->xmit_fifo, tx_rb->buf + tx_rb->head, count);
-		if (!c)
-			break;
-		tx_rb->head = (tx_rb->head + c) % dma->tx_rbsz;
-	}
+static void ast8250_dma_set_termios(struct uart_port *port,
+				    struct ktermios *termios,
+				    const struct ktermios *old)
+{
+	struct ast8250_data *data = port->private_data;
+	struct ast8250_udma *dma = &data->dma;
+	unsigned long flags;
+	u32 wptr;
 
-	dma_sync_single_for_device(port->dev,
-			dma->tx_addr, dma->tx_rbsz, DMA_TO_DEVICE);
+	serial8250_do_set_termios(port, termios, old);
 
-	aspeed_udma_set_tx_wptr(dma->ch, tx_rb->head);
+	if (!data->use_dma)
+		return;
+
+	uart_port_lock_irqsave(port, &flags);
+
+	wptr = aspeed_udma_get_rx_wptr(dma->ch);
+
+	dma->rx_rb->head = wptr;
+	dma->rx_rb->tail = wptr;
+	aspeed_udma_set_rx_rptr(dma->ch, wptr);
+
+	uart_port_unlock_irqrestore(port, flags);
+
+	aspeed_udma_rx_chan_ctrl(dma->ch, ASPEED_UDMA_OP_ENABLE);
 }
 
 static void ast8250_dma_pops_hook(struct uart_port *port)
@@ -178,6 +235,8 @@ static void ast8250_dma_pops_hook(struct uart_port *port)
 	if (first) {
 		ast8250_pops = *port->ops;
 		ast8250_pops.start_tx = ast8250_dma_start_tx;
+		ast8250_pops.flush_buffer = ast8250_dma_flush_buffer;
+		ast8250_pops.set_termios = ast8250_dma_set_termios;
 	}
 
 	first = 0;
@@ -262,7 +321,7 @@ static int ast8250_startup(struct uart_port *port)
 	if (data->use_dma) {
 		dma = &data->dma;
 
-		dma->tx_rbsz = DMA_TX_BUFSZ;
+		dma->tx_rbsz = UART_XMIT_SIZE;
 		dma->rx_rbsz = DMA_RX_BUFSZ;
 
 		/*
@@ -273,13 +332,7 @@ static int ast8250_startup(struct uart_port *port)
 		 * To keep the TX/RX operation consistency, we use the
 		 * streaming DMA interface instead of the coherent one
 		 */
-		dma->tx_rb.buf = kzalloc(dma->tx_rbsz, GFP_KERNEL);
-		if (!dma->tx_rb.buf) {
-			dev_err(port->dev, "failed to allocate TX DMA buffer\n");
-			rc = -ENOMEM;
-			goto out;
-		}
-
+		dma->tport = &port->state->port;
 		dma->rx_rb->buf = kzalloc(data->dma.rx_rbsz, GFP_KERNEL);
 		if (IS_ERR_OR_NULL(dma->rx_rb->buf)) {
 			dev_err(port->dev, "failed to allcoate RX DMA buffer\n");
@@ -287,12 +340,12 @@ static int ast8250_startup(struct uart_port *port)
 			goto out;
 		}
 
-		dma->tx_addr = dma_map_single(port->dev, dma->tx_rb.buf,
+		dma->tx_addr = dma_map_single(port->dev, dma->tport->xmit_buf,
 				dma->tx_rbsz, DMA_TO_DEVICE);
 		if (dma_mapping_error(port->dev, dma->tx_addr)) {
 			dev_err(port->dev, "failed to map streaming TX DMA region\n");
 			rc = -ENOMEM;
-			goto free_dma_n_out;
+			goto free_buf;
 		}
 
 		dma->rx_addr = dma_map_single(port->dev, dma->rx_rb->buf,
@@ -300,21 +353,21 @@ static int ast8250_startup(struct uart_port *port)
 		if (dma_mapping_error(port->dev, dma->rx_addr)) {
 			dev_err(port->dev, "failed to map streaming RX DMA region\n");
 			rc = -ENOMEM;
-			goto free_dma_n_out;
+			goto unmap_tx;
 		}
 
 		rc = aspeed_udma_request_tx_chan(dma->ch, dma->tx_addr,
 				dma->tx_rbsz, ast8250_dma_tx_complete, port, dma->tx_tmout_dis);
 		if (rc) {
 			dev_err(port->dev, "failed to request DMA TX channel\n");
-			goto free_dma_n_out;
+			goto unmap_rx;
 		}
 
 		rc = aspeed_udma_request_rx_chan(dma->ch, dma->rx_addr,
 				dma->rx_rbsz, ast8250_dma_rx_complete, port, dma->rx_tmout_dis);
 		if (rc) {
 			dev_err(port->dev, "failed to request DMA RX channel\n");
-			goto free_dma_n_out;
+			goto free_tx_chan;
 		}
 
 		ast8250_dma_pops_hook(port);
@@ -326,8 +379,13 @@ static int ast8250_startup(struct uart_port *port)
 	memset(&port->icount, 0, sizeof(port->icount));
 	return serial8250_do_startup(port);
 
-free_dma_n_out:
-	kfree(dma->tx_rb.buf);
+free_tx_chan:
+	aspeed_udma_free_tx_chan(dma->ch);
+unmap_rx:
+	dma_unmap_single(port->dev, dma->rx_addr, dma->rx_rbsz, DMA_FROM_DEVICE);
+unmap_tx:
+	dma_unmap_single(port->dev, dma->tx_addr, dma->tx_rbsz, DMA_TO_DEVICE);
+free_buf:
 	kfree(dma->rx_rb->buf);
 out:
 	return rc;
@@ -361,8 +419,6 @@ static void ast8250_shutdown(struct uart_port *port)
 		dma_unmap_single(port->dev, dma->rx_addr,
 				dma->rx_rbsz, DMA_FROM_DEVICE);
 
-		if (dma->tx_rb.buf)
-			kfree(dma->tx_rb.buf);
 		if (dma->rx_rb->buf)
 			kfree(dma->rx_rb->buf);
 	}
@@ -512,9 +568,11 @@ static int ast8250_probe(struct platform_device *pdev)
 	if (rc)
 		return rc;
 
-	port->type = PORT_16550A;
+	port->type = (data->is_vuart) ? PORT_ASPEED_VUART : PORT_16550A;
 	port->handle_irq = ast8250_handle_irq;
 	port->uartclk = clk_get_rate(data->clk);
+
+	uart.capabilities = UART_CAP_FIFO | UART_CAP_AFE;
 
 	data->line = serial8250_register_8250_port(&uart);
 	if (data->line < 0) {
