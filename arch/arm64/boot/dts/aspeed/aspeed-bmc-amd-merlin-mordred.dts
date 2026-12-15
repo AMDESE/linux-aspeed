@@ -662,9 +662,10 @@
 	status = "okay";
 };
 
-&uart13 {
+&uart3 {
 	/delete-property/ pinctrl-names;
 	/delete-property/ pinctrl-0;
+	dma-mode;
 	status = "okay";
 };
 
