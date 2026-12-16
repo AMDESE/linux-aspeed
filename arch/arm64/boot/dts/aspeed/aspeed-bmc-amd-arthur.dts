@@ -55,6 +55,7 @@
 		i2c102 = &P0_conn_012_mgmt;
 		i2c103 = &P0_conn_345_mgmt;
 		i2c104 = &fan_pdb;
+		i2c105 = &clkgen_eeprom_bus;
 		i2c132 = &conn_0_a_cpu;
 		i2c133 = &conn_0_b_cpu;
 		i2c136 = &conn_2_a_cpu;
@@ -613,6 +614,19 @@
 					#size-cells = <0>;
 				};
 			};
+		};
+
+		/*
+		 * Clock generator EEPROM (AT24C16D, I2C 0x50-0x57).
+		 * Only reachable from the BMC while FPGA_CLK_GEN_I2C_SEL = 1;
+		 * otherwise it belongs to the clock generator, so no EEPROM
+		 * node is declared. A static channel gives a fixed bus number
+		 * without unbinding the mux or touching its other channels.
+		 */
+		clkgen_eeprom_bus: i2c@4 {
+			reg = <4>;
+			#address-cells = <1>;
+			#size-cells = <0>;
 		};
 
 		fan_pdb: i2c@6 {
