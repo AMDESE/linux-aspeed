@@ -57,6 +57,39 @@
 	};
 
 	aliases {
+		/* i2c12 (P0 side) 0x74: P0 VR/ID/CLK */
+		i2c116 = &p0_id;
+		i2c117 = &p0_clk;
+		i2c118 = &p0_vr;
+		i2c119 = &p0_sec;
+		/* i2c12 0x70: system VR / temp / misc */
+		i2c120 = &sys_vr;
+		i2c121 = &temp;
+		i2c122 = &lcd;
+		i2c123 = &clk_misc;
+		i2c124 = &usb3;
+		i2c125 = &adc;
+		i2c126 = &rio;
+		i2c127 = &fio;
+		/* i2c12 0x72 */
+		i2c128 = &p0_lcd;
+		i2c129 = &p1_lcd;
+		i2c130 = &clk;
+		i2c131 = &usb3_72;
+		/* i2c13 (P1 side) 0x74: P1 VR/ID/CLK */
+		i2c132 = &p1_id;
+		i2c133 = &p1_clk;
+		i2c134 = &p1_vr;
+		i2c135 = &p1_sec;
+		/* i2c13 0x70: system VR / temp / misc (P1) */
+		i2c140 = &p1_sys_vr;
+		i2c141 = &p1_temp;
+		i2c142 = &p1_lcd_70;
+		i2c143 = &p1_clk_misc;
+		i2c144 = &p1_usb3;
+		i2c145 = &p1_adc;
+		i2c146 = &p1_rio;
+		i2c147 = &p1_fio;
 		i2c203 = &fan_board0;
 		i2c204 = &fan_board1;
 	};
@@ -274,11 +307,300 @@
 };
 
 &i2c12 {
+	// Net name i2c2 (SCM_I2C_SDA<2>) - P0 VR/LM75/ADC
 	status = "okay";
+
+	i2cswitch@70 {
+		compatible = "nxp,pca9548";
+		reg = <0x70>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		sys_vr: i2c@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			p2v5_aux@8 {
+				compatible = "ism,ism6636c";
+				reg = <0x8>;
+			};
+			p1v8_aux@9 {
+				compatible = "ism,ism6636c";
+				reg = <0x9>;
+			};
+			p1v0_aux@a {
+				compatible = "ism,ism6636c";
+				reg = <0xa>;
+			};
+			p5v_aux@14 {
+				compatible = "onsemi,fan251015";
+				reg = <0x14>;
+			};
+			p3v3_aux@15 {
+				compatible = "onsemi,fan251015";
+				reg = <0x15>;
+			};
+		};
+
+		temp: i2c@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		lcd: i2c@2 {
+			reg = <2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		clk_misc: i2c@3 {
+			reg = <3>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		usb3: i2c@4 {
+			reg = <4>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		adc: i2c@5 {
+			reg = <5>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		rio: i2c@6 {
+			reg = <6>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		fio: i2c@7 {
+			reg = <7>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+	};
+
+	i2cswitch@74 {
+		compatible = "nxp,pca9546";
+		reg = <0x74>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		p0_id: i2c@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p0_clk: i2c@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p0_vr: i2c@2 {
+			reg = <2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			pvdd33_s5@8 {
+				compatible = "ism,ism6636a";
+				reg = <0x8>;
+			};
+			pvdd18_s5@12 {
+				compatible = "onsemi,fan251030";
+				reg = <0x12>;
+			};
+			pvddcr_cpu0@61 {
+				compatible = "renesas,raa229639";
+				reg = <0x61>;
+			};
+			pvddcr_cpu1@62 {
+				compatible = "renesas,raa229639";
+				reg = <0x62>;
+			};
+			pvddio@63 {
+				compatible = "renesas,raa229641";
+				reg = <0x63>;
+			};
+		};
+
+		p0_sec: i2c@3 {
+			reg = <3>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+	};
+
+	i2cswitch@72 {
+		compatible = "nxp,pca9546";
+		reg = <0x72>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		p0_lcd: i2c@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p1_lcd: i2c@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		clk: i2c@2 {
+			reg = <2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		usb3_72: i2c@3 {
+			reg = <3>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+	};
 };
 
 &i2c13 {
-        status = "okay";
+	// Net name i2c3 (SCM_I2C_SDA<3>) - P1 VR/LM75/ADC
+	status = "okay";
+
+	i2cswitch@70 {
+		compatible = "nxp,pca9548";
+		reg = <0x70>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		p1_sys_vr: i2c@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			p2v5_aux@8 {
+				compatible = "ism,ism6636c";
+				reg = <0x8>;
+			};
+			p1v8_aux@9 {
+				compatible = "ism,ism6636c";
+				reg = <0x9>;
+			};
+			p1v0_aux@a {
+				compatible = "ism,ism6636c";
+				reg = <0xa>;
+			};
+			p5v_aux@14 {
+				compatible = "onsemi,fan251015";
+				reg = <0x14>;
+			};
+			p3v3_aux@15 {
+				compatible = "onsemi,fan251015";
+				reg = <0x15>;
+			};
+		};
+
+		p1_temp: i2c@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p1_lcd_70: i2c@2 {
+			reg = <2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p1_clk_misc: i2c@3 {
+			reg = <3>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p1_usb3: i2c@4 {
+			reg = <4>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p1_adc: i2c@5 {
+			reg = <5>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p1_rio: i2c@6 {
+			reg = <6>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p1_fio: i2c@7 {
+			reg = <7>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+	};
+
+	i2cswitch@74 {
+		compatible = "nxp,pca9546";
+		reg = <0x74>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		p1_id: i2c@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p1_clk: i2c@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		p1_vr: i2c@2 {
+			reg = <2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			pvdd33_s5@8 {
+				compatible = "ism,ism6636a";
+				reg = <0x8>;
+			};
+			pvdd18_s5@12 {
+				compatible = "onsemi,fan251030";
+				reg = <0x12>;
+			};
+			pvddcr_cpu0@61 {
+				compatible = "renesas,raa229639";
+				reg = <0x61>;
+			};
+			pvddcr_cpu1@62 {
+				compatible = "renesas,raa229639";
+				reg = <0x62>;
+			};
+			pvddio@63 {
+				compatible = "renesas,raa229641";
+				reg = <0x63>;
+			};
+		};
+
+		p1_sec: i2c@3 {
+			reg = <3>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+	};
 };
 
 &i3c4 {
