@@ -1133,4 +1133,79 @@ pmic_ ## bus ## _ ## index: pmic@addr{ \
 
 &ehci1 {
 	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/*
+	 * USB topology on EHCI1 (reg is the one-based port number):
+	 *
+	 *   usb1 root port 1  1-1      0424:2513 hub (HUB0), 3 ports
+	 *   hub port 1        1-1.1    0424:2517 hub (HUB1, P side), 6 ports
+	 *   hub port 2        1-1.2    0424:2517 hub (HUB2, G side), 6 ports
+	 *
+	 * The Ginger board is an add-on card that hosts the CEM slots. Each
+	 * Ginger board has four CEM slots (P side slots 1-4, G side slots 5-8).
+	 * Each CEM slot has a CONN<n>_A and a CONN<n>_B USB port.
+	 * Only the _A port of each slot is labeled. The slot number is
+	 * CONN<n> + 1 on the P side and CONN<n> + 2 on the G side:
+	 *
+	 *   HUB1 (P side)  ports 1,2 CONN0 slot1   ports 3,4 CONN1 slot2
+	 *                  ports 5,6 CONN2 slot3   (port 7 not connected, slot4)
+	 *   HUB2 (G side)  ports 1,2 CONN3 slot5   ports 3,4 CONN4 slot6
+	 *                  ports 5,6 CONN5 slot7   (port 7 not connected, slot8)
+	 *
+	 * Every hub port in the table that is an _A port is labeled below.
+	 *
+	 * The label reads back at <usb device sysfs dir>/of_node/label.
+	 */
+	hub@1 {
+		compatible = "usb424,2513";
+		reg = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		hub@1 {
+			compatible = "usb424,2517";
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			device@1 {
+				reg = <1>;
+				label = "slot1";
+			};
+
+			device@3 {
+				reg = <3>;
+				label = "slot2";
+			};
+
+			device@5 {
+				reg = <5>;
+				label = "slot3";
+			};
+		};
+
+		hub@2 {
+			compatible = "usb424,2517";
+			reg = <2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			device@1 {
+				reg = <1>;
+				label = "slot5";
+			};
+
+			device@3 {
+				reg = <3>;
+				label = "slot6";
+			};
+
+			device@5 {
+				reg = <5>;
+				label = "slot7";
+			};
+		};
+	};
 };
