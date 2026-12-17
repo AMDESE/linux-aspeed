@@ -1099,5 +1099,60 @@ pmic_ ## bus ## _ ## index: pmic@addr{ \
 };
 
 &ehci1 {
-       status = "okay";
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/*
+	 * USB topology on EHCI1 (reg is the one-based port number the
+	 * kernel reports, which is not always the schematic port number):
+	 *
+	 *   usb1 root port 1  1-1      0424:2517 hub (HUB0), 6 ports
+	 *   hub port 6        1-1.6    0424:2517 hub (HUB2, P side), 7 ports
+	 *
+	 * HUB0 port 4 is disabled in hardware (PRT_DIS_P4 pulled up), so the
+	 * hub reports its remaining ports renumbered: schematic port 7 (HUB2)
+	 * shows up as port 6.
+	 *
+	 * HUB2 (1-1.6, P side) CEM slot A-ports:
+	 *   port 1  1-1.6.1  CONN2_A  slot3
+	 *   port 3  1-1.6.3  CONN4_A  slot1
+	 *   port 5  1-1.6.5  CONN1_A  slot2
+	 *   port 7  1-1.6.7  CONN3_A  slot4
+	 *
+	 * The label reads back at <usb device sysfs dir>/of_node/label.
+	 */
+	hub@1 {
+		compatible = "usb424,2517";
+		reg = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		hub@6 {
+			compatible = "usb424,2517";
+			reg = <6>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			device@1 {
+				reg = <1>;
+				label = "slot3";
+			};
+
+			device@3 {
+				reg = <3>;
+				label = "slot1";
+			};
+
+			device@5 {
+				reg = <5>;
+				label = "slot2";
+			};
+
+			device@7 {
+				reg = <7>;
+				label = "slot4";
+			};
+		};
+	};
 };
