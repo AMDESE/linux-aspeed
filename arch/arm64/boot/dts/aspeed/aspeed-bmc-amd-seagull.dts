@@ -112,7 +112,7 @@
 &mac1 {
 	status = "okay";
 	pinctrl-names = "default";
-	pinctrl-0 = <&pinctrl_rmii1_default>;
+	pinctrl-0 = <&pinctrl_rmii1_default &pinctrl_rmii1_rclko_default>;
 	clock-names = "MACCLK", "RCLK";
 	phy-mode = "rmii";
 	use-ncsi;
