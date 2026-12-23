@@ -79,6 +79,8 @@
 		i2c183 = &ginger_p_pcie_slot0;
 		i2c184 = &ginger_p_pcie_slot1;
 		i2c185 = &ginger_p_pcie_slot2;
+		i2c186 = &P0_conn_012_ch4;
+		i2c187 = &P0_conn_345_ch4;
 		i2c200 = &picpwr_fan_0;
 		i2c201 = &picpwr_fan_1;
 		i2c202 = &picpwr_pdb;
@@ -591,6 +593,11 @@
 						}; /* ginger_z_pcie_slot_i2c: i2c@6 */
 					}; /* i2cswitch@76 */
 				}; /* ginger_z_pcie_conn1_i2c: i2c@2 */
+				P0_conn_012_ch4: i2c@4 {
+					reg = <4>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+				};
 			}; /* i2cswitch@71 */
 		}; /* P0_conn_012_mgmt: i2c@2 */
 
@@ -683,6 +690,11 @@
 						}; /* ginger_p_pcie_slot_i2c: i2c@6 */
 					}; /* i2cswitch@76 */
 				}; /* ginger_p_pcie_conn1_i2c: i2c@2 */
+				P0_conn_345_ch4: i2c@4 {
+					reg = <4>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+				};
 			}; /* i2cswitch@71 */
 		}; /*  P0_conn_345_mgmt: i2c@3  */
 
